@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Game Quest Tracker — spoiler-free progress checklist</title>
+<meta name="description" content="Free spoiler-safe quest tracker for any game. Build a quest list with prerequisites — locked quests stay hidden until you unlock them. Share lists as JSON. Offline.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="theme-color" content="#7c3aed">
+<style>
+  :root { --accent: #a78bfa; --accent-dk: #7c3aed; --bg: #0b1220; --card: #131c2e; --line: #23304a; --ink: #e7edf7; --muted: #8fa1bd; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+  header h1 { font-size: 24px; margin: 0; letter-spacing: -0.02em; }
+  header small { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 14px; }
+  .bar { height: 10px; background: #0e1626; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent-dk), var(--accent)); transition: width 0.3s; }
+  .quest { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 2px; }
+  .quest:last-child { border-bottom: none; }
+  .quest input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent-dk); flex: none; }
+  .quest .t { flex: 1; }
+  .quest .meta { font-size: 12px; color: var(--muted); }
+  .quest.locked { opacity: 0.55; }
+  .quest.locked .t b { filter: blur(4px); user-select: none; }
+  .quest.locked.revealed .t b { filter: none; }
+  .quest .lock { font-size: 12px; color: var(--muted); border: none; background: none; cursor: pointer; }
+  .quest .del { background: none; border: none; color: #f87171; cursor: pointer; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 8px 0 4px; }
+  input[type=text], select { width: 100%; background: #0e1626; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px; font-size: 14.5px; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  button.btn { flex: 1; padding: 11px; border-radius: 10px; border: 1px solid var(--line); background: #18233a; color: var(--ink); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+  button.btn.primary { background: var(--accent-dk); border-color: var(--accent-dk); color: #fff; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+  .ad-slot { display: none; margin-top: 14px; }
+  footer { margin-top: 26px; text-align: center; font-size: 12.5px; color: var(--muted); line-height: 2; }
+  footer a { color: var(--accent); text-decoration: none; font-weight: 600; margin: 0 6px; white-space: nowrap; }
+  .disclosure { font-size: 11.5px; opacity: 0.8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🗺 Game Quest Tracker</h1>
+    <small>Spoiler-safe progress for any game: locked quests stay blurred until their prerequisites are done. Private &amp; offline.</small>
+  </header>
+
+  <div class="card">
+    <b id="progLabel">0% complete</b>
+    <div class="bar"><div id="progBar" style="width:0%"></div></div>
+    <div id="quests"></div>
+  </div>
+
+  <div class="card">
+    <label>Add a quest</label>
+    <input type="text" id="fTitle" placeholder="Quest name">
+    <label>Unlocks after (optional)</label>
+    <select id="fPrereq"><option value="">— nothing, available from start —</option></select>
+    <div class="row">
+      <button class="btn primary" id="addBtn">Add quest</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="exportBtn">⬆ Export list</button>
+      <button class="btn" id="importBtn">⬇ Import list</button>
+    </div>
+  </div>
+
+  <div class="ad-slot" id="adSlot"><!-- ad code goes here after network approval --></div>
+
+  <footer>
+    <div>More free tools:
+      <a href="https://tobyhattenburg-beep.github.io/free-tools-hub/">All tools</a>
+      <a href="https://tobyhattenburg-beep.github.io/game-stat-card/">Stat Card</a>
+      <a href="https://tobyhattenburg-beep.github.io/squad-builder/">Squad Builder</a>
+      <a href="https://tobyhattenburg-beep.github.io/room-acoustics/">Room Acoustics</a>
+    </div>
+    <div class="disclosure">Some links on our tools may be affiliate links — they cost you nothing and support the free tools.</div>
+  </footer>
+</div>
+
+<script src="./quest-model.js"></script>
+<script>
+(function () {
+  'use strict';
+  var M = window.QuestModel;
+  var KEY = 'gqt_state_v1';
+  var DEMO = /[?&]demo=1/.test(location.search);
+  var state = { quests: [], completed: [] };
+  try { state = JSON.parse(localStorage.getItem(KEY)) || state; } catch (e) {}
+  var revealed = {};
+
+  if (DEMO) {
+    state = {
+      quests: [
+        { id: 'q1', title: 'Awakening in the Ash Wastes', prereqs: [] },
+        { id: 'q2', title: 'Infiltrate the Obsidian Citadel', prereqs: ['q1'] },
+        { id: 'q3', title: 'The Celestial Alignment', prereqs: ['q2'] },
+        { id: 'q4', title: 'Hunt: the Marsh Wyrm', prereqs: ['q1'] }
+      ],
+      completed: ['q1']
+    };
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function persist() { if (!DEMO) localStorage.setItem(KEY, JSON.stringify(state)); }
+
+  function render() {
+    var st = M.statuses(state.quests, state.completed);
+    var p = M.progress(state.quests, state.completed);
+    document.getElementById('progLabel').textContent = p + '% complete';
+    document.getElementById('progBar').style.width = p + '%';
+    var host = document.getElementById('quests');
+    if (!state.quests.length) { host.innerHTML = '<div class="empty">No quests yet — add your first below, or import a shared list.</div>'; }
+    else {
+      host.innerHTML = state.quests.map(function (q) {
+        var s = st[q.id];
+        var prereqTitles = (q.prereqs || []).map(function (p) {
+          var m = state.quests.filter(function (x) { return x.id === p; })[0];
+          return m ? m.title : p;
+        });
+        return '<div class="quest ' + s + (revealed[q.id] ? ' revealed' : '') + '">' +
+          '<input type="checkbox" data-id="' + esc(q.id) + '"' + (s === 'done' ? ' checked' : '') + (s === 'locked' ? ' disabled' : '') + '>' +
+          '<span class="t"><b>' + esc(q.title) + '</b>' +
+          (s === 'locked' ? '<div class="meta">🔒 finish “' + esc(prereqTitles.join('” & “')) + '” first</div>' : '') + '</span>' +
+          (s === 'locked' ? '<button class="lock" data-reveal="' + esc(q.id) + '">' + (revealed[q.id] ? 'hide' : 'peek') + '</button>' : '') +
+          '<button class="del" data-del="' + esc(q.id) + '">✕</button></div>';
+      }).join('');
+    }
+    var sel = document.getElementById('fPrereq');
+    sel.innerHTML = '<option value="">— nothing, available from start —</option>' + state.quests.map(function (q) {
+      return '<option value="' + esc(q.id) + '">' + esc(q.title) + '</option>';
+    }).join('');
+  }
+
+  document.getElementById('quests').addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (t.dataset.id) {
+      state.completed = M.toggle(state.completed, t.dataset.id);
+      persist();
+      render();
+    } else if (t.dataset.reveal) {
+      revealed[t.dataset.reveal] = !revealed[t.dataset.reveal];
+      render();
+    } else if (t.dataset.del) {
+      var id = t.dataset.del;
+      state.quests = state.quests.filter(function (q) { return q.id !== id; });
+      state.quests.forEach(function (q) { q.prereqs = (q.prereqs || []).filter(function (p) { return p !== id; }); });
+      state.completed = state.completed.filter(function (c) { return c !== id; });
+      persist();
+      render();
+    }
+  });
+
+  document.getElementById('addBtn').addEventListener('click', function () {
+    var title = document.getElementById('fTitle').value.trim();
+    if (!title) return;
+    var q = { id: 'q' + Date.now() + Math.random().toString(36).slice(2, 5), title: title, prereqs: [] };
+    var pre = document.getElementById('fPrereq').value;
+    if (pre) q.prereqs = [pre];
+    state.quests.push(q);
+    persist();
+    document.getElementById('fTitle').value = '';
+    render();
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', function () {
+    var blob = new Blob([M.exportJson('My quest list', state.quests, state.completed)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'quest-list.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  document.getElementById('importBtn').addEventListener('click', function () {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.onchange = function () {
+      var f = inp.files[0];
+      if (!f) return;
+      var r = new FileReader();
+      r.onload = function () {
+        var imp = M.importJson(r.result);
+        if (!imp) { alert('That file isn\'t a valid quest list.'); return; }
+        state = { quests: imp.quests, completed: imp.completed };
+        persist();
+        render();
+      };
+      r.readAsText(f);
+    };
+    inp.click();
+  });
+
+  render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js');
+})();
+</script>
+</body>
+</html>
